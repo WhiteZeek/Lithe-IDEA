@@ -334,8 +334,8 @@ func TestUsageOverviewSumsTheLastSevenDaysByAgentModelAndDay(t *testing.T) {
 	}
 	o := m.usage.overview
 	calls, failed := callsSince(from)
-	if o.calls != calls || o.failed != failed || failed != 1 || !o.priced || o.cost <= 0 || !o.daily || o.since != from {
-		t.Fatalf("overview = %d calls, %d failed, priced %v, cost %v, daily %v", o.calls, o.failed, o.priced, o.cost, o.daily)
+	if o.calls != calls || o.failed != failed || failed != 1 || !o.priced || o.cost <= 0 || o.period != period7d {
+		t.Fatalf("overview = %d calls, %d failed, priced %v, cost %v, period %v", o.calls, o.failed, o.priced, o.cost, o.period)
 	}
 	// The agent with the most tokens comes first.
 	if len(o.byAgent) != 2 || o.byAgent[0].Key.Agent != betaKey || sums(o.byAgent[0].Tokens).total() < sums(o.byAgent[1].Tokens).total() {
@@ -345,7 +345,7 @@ func TestUsageOverviewSumsTheLastSevenDaysByAgentModelAndDay(t *testing.T) {
 		t.Fatalf("limits %+v, speeds %+v", o.limits, o.speeds)
 	}
 
-	bars := buckets(o.byDay, o.since, testNow)
+	bars := o.bars
 	var days, empty []string
 	for _, bar := range bars {
 		days = append(days, bar.start.Format("01-02"))
@@ -371,27 +371,133 @@ func TestUsageOverviewSumsTheLastSevenDaysByAgentModelAndDay(t *testing.T) {
 	}
 }
 
-func TestUsageTodayReadsNoDays(t *testing.T) {
+func TestUsageOverviewGroupsBySelectedPeriod(t *testing.T) {
 	source := newFakeSource()
 	m, _ := startedModel(t, source, PageUsage)
-
-	before := len(source.statsQueries)
-	m.setPeriod(periodToday)
-	settle(t, m)
-	from := since(periodToday, testNow)
-	var groups []string
-	for _, query := range source.statsQueries[before:] {
-		if query.SinceMs != from {
-			t.Fatalf("stats query = %+v", query)
+	now := testNow.Add(-4*time.Hour - 30*time.Minute + 123*time.Millisecond)
+	m.opts.Now = func() time.Time { return now }
+	for _, period := range []usagePeriod{period24h, periodToday, period30d, periodAll, period7d} {
+		before := len(source.statsQueries)
+		m.setPeriod(period)
+		settle(t, m)
+		queries := source.statsQueries[before:]
+		if len(queries) != 3 || queries[0].GroupBy != "agent" || queries[1].GroupBy != "model" {
+			t.Fatalf("period %d queries = %+v", period, queries)
 		}
-		groups = append(groups, query.GroupBy)
+		want := "day"
+		if period == periodToday || period == period24h {
+			want = "hour"
+		}
+		from := since(period, now)
+		for _, q := range queries {
+			if q.SinceMs != from || q.UntilMs != now.UnixMilli() {
+				t.Fatalf("period %d range = %+v", period, q)
+			}
+		}
+		q := queries[2]
+		if q.GroupBy != want || (q.HourAnchorMs != nil) != (period == period24h) || (q.HourAnchorMs != nil && *q.HourAnchorMs != from) {
+			t.Fatalf("period %d grouping = %+v", period, q)
+		}
+		o := m.usage.overview
+		var tokens, calls uint64
+		for _, b := range o.bars {
+			tokens += b.in + b.out
+			calls += b.calls
+		}
+		if tokens != o.totals.total() || calls != o.calls {
+			t.Fatalf("period %d bars = %d tokens/%d calls, totals = %d/%d", period, tokens, calls, o.totals.total(), o.calls)
+		}
+		if period == period24h {
+			assertRollingHours(t, o.bars, now)
+		}
 	}
-	if !reflect.DeepEqual(groups, []string{"agent", "model"}) {
-		t.Fatalf("stats groups = %v", groups)
+	if len(source.callsQueries) != 0 {
+		t.Fatal("overview read individual calls")
 	}
-	calls, _ := callsSince(from)
-	if o := m.usage.overview; o.daily || o.byDay != nil || o.calls != calls {
-		t.Fatalf("today = daily %v, %d days, %d calls (want %d)", o.daily, len(o.byDay), o.calls, calls)
+}
+
+func assertRollingHours(t *testing.T, bars []bucket, now time.Time) {
+	t.Helper()
+	if len(bars) != 24 {
+		t.Fatalf("rolling bars = %d", len(bars))
+	}
+	for i, bar := range bars {
+		start := now.Add(time.Duration(i-24) * time.Hour)
+		if !bar.start.Equal(start) || !bar.end.Equal(start.Add(time.Hour)) {
+			t.Fatalf("bar %d covers %v–%v, want one hour from %v", i, bar.start, bar.end, start)
+		}
+	}
+}
+
+func TestUsageTodayAtMidnight(t *testing.T) {
+	now := time.Date(2026, 11, 29, 0, 0, 0, 0, time.FixedZone("UTC+05:45", 20700))
+	f := newFakeSource()
+	bars, err := readHourBars(t.Context(), f, periodToday, now, agents.StatsQuery{})
+	if err != nil || len(bars) != 24 || len(f.statsQueries) != 0 {
+		t.Fatalf("at midnight: %d bars, %d queries, %v", len(bars), len(f.statsQueries), err)
+	}
+	for i, b := range bars {
+		if !b.start.Equal(now.Add(time.Duration(i)*time.Hour)) || !b.empty || b.future != (i > 0) {
+			t.Fatalf("midnight bar %d: %+v", i, b)
+		}
+	}
+}
+
+func TestUsageCalendarAndRollingHoursAcrossClockChanges(t *testing.T) {
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		month                  time.Month
+		day, repeated, skipped int
+	}{
+		{time.March, 8, 0, 1}, {time.November, 1, 1, 0},
+	} {
+		now := time.Date(2026, tc.month, tc.day, 10, 30, 0, 0, ny)
+		f := newFakeSource()
+		f.calls = nil
+		// Both calls carry zero tokens, but still count. On the fall date
+		// these are the two distinct instances of 01:30.
+		midnight := time.UnixMilli(since(periodToday, now)).In(ny)
+		for _, offset := range []time.Duration{90 * time.Minute, 150 * time.Minute} {
+			f.calls = append(f.calls, agents.CallRow{Call: agents.CallRecord{StartedAtMs: midnight.Add(offset).UnixMilli()}})
+		}
+		q := agents.StatsQuery{SinceMs: midnight.UnixMilli()}
+		bars, err := readHourBars(t.Context(), f, periodToday, now, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var skipped, repeated, future, calls int
+		for _, b := range bars {
+			if b.skipped && b.start.Hour() == 2 {
+				skipped++
+			}
+			if b.width == 0.5 && b.start.Hour() == 1 && b.calls == 1 {
+				repeated++
+			}
+			if b.future {
+				future++
+			}
+			calls += int(b.calls)
+		}
+		if len(bars) != 24+tc.repeated || skipped != tc.skipped || repeated != 2*tc.repeated || future != 13 || calls != 2 {
+			t.Fatalf("%v: %d bars, %d skipped, %d repeated, %d future, %d calls", now, len(bars), skipped, repeated, future, calls)
+		}
+		if len(f.statsQueries) != 2 || f.statsQueries[0].UntilMs != f.statsQueries[1].SinceMs {
+			t.Fatalf("offset queries = %+v", f.statsQueries)
+		}
+
+		f.statsQueries = nil
+		q.SinceMs = since(period24h, now)
+		bars, err = readHourBars(t.Context(), f, period24h, now, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertRollingHours(t, bars, now)
+		if len(f.statsQueries) != 1 || f.statsQueries[0].UntilMs != now.UnixMilli() {
+			t.Fatalf("rolling queries = %+v", f.statsQueries)
+		}
 	}
 }
 
@@ -420,8 +526,8 @@ func TestUsagePeriodChangedDuringAReadShowsTheNewPeriod(t *testing.T) {
 	release()
 	settle(t, m)
 	o := m.usage.overview
-	if o.since != since(periodToday, testNow) || o.daily || o.loading || !o.loaded {
-		t.Fatalf("overview is for since %v, daily %v, loading %v, loaded %v", time.UnixMilli(o.since).In(testNow.Location()), o.daily, o.loading, o.loaded)
+	if o.period != periodToday || o.loading || !o.loaded {
+		t.Fatalf("overview: period %v, loading %v, loaded %v", o.period, o.loading, o.loaded)
 	}
 	calls, _ := callsSince(since(periodToday, testNow))
 	if o.calls != calls {

@@ -12,7 +12,7 @@ import (
 type usageTab uint8
 
 const (
-	// usageOverview sums the period: the allowance, the totals, the tokens by day, the agents
+	// usageOverview sums the period: the allowance, the totals, the tokens over time, the agents
 	// and the models.
 	usageOverview usageTab = iota
 	// usageRequests lists the period's requests one by one.
@@ -88,13 +88,12 @@ type usageModel struct {
 }
 
 // overviewModel is the Overview tab's answer: the period's calls summed by agent, by model and
-// by day, the models' speeds and the agents' latest allowance.
+// by time, the models' speeds and the agents' latest allowance.
 type overviewModel struct {
 	loadState
-	since            int64
 	byAgent, byModel []agents.Summary
-	byDay            []agents.Summary
-	daily            bool
+	bars             []bucket
+	period           usagePeriod
 	speeds           map[string]agents.SpeedRank
 	limits           []agents.RateSnapshot
 	totals           tokenSums
@@ -161,7 +160,7 @@ func since(period usagePeriod, now time.Time) int64 {
 	midnight := time.Date(y, mo, d, 0, 0, 0, 0, now.Location())
 	switch period {
 	case periodToday:
-		return midnight.UnixMilli()
+		return localDayParts(now)[0].start.UnixMilli()
 	case period24h:
 		return now.Add(-24 * time.Hour).UnixMilli()
 	case period7d:
@@ -234,22 +233,23 @@ func (m *Model) setPeriod(period usagePeriod) {
 
 // overviewAnswer is what the Overview tab reads in one go.
 type overviewAnswer struct {
-	byAgent, byModel, byDay agents.Stats
+	byAgent, byModel agents.Stats
+	bars             []bucket
 }
 
-// loadOverview reads the period's sums by agent and by model and, for a period of days, by day.
+// loadOverview reads the period's sums by agent and by model and as bars of the selected period.
 func (m *Model) loadOverview() {
 	o := &m.usage.overview
-	now := m.now()
-	from := since(m.usage.period, now)
+	now := m.now().Truncate(time.Millisecond)
+	period := m.usage.period
+	from := since(period, now)
 	offset := utcOffset(now)
-	daily := m.usage.period != periodToday && m.usage.period != period24h
 	source := m.opts.Source
 	o.begin()
 	load(m, &o.seq, "agentSessions.stats", func(ctx context.Context) (overviewAnswer, error) {
 		var answer overviewAnswer
 		var err error
-		query := agents.StatsQuery{SinceMs: from, GroupBy: "agent", UTCOffsetSeconds: offset}
+		query := agents.StatsQuery{SinceMs: from, UntilMs: now.UnixMilli(), GroupBy: "agent", UTCOffsetSeconds: offset}
 		if answer.byAgent, err = source.Stats(ctx, query); err != nil {
 			return answer, err
 		}
@@ -257,9 +257,14 @@ func (m *Model) loadOverview() {
 		if answer.byModel, err = source.Stats(ctx, query); err != nil {
 			return answer, err
 		}
-		if daily {
+		if period == periodToday || period == period24h {
+			answer.bars, err = readHourBars(ctx, source, period, now, query)
+		} else {
 			query.GroupBy = "day"
-			answer.byDay, err = source.Stats(ctx, query)
+			var days agents.Stats
+			if days, err = source.Stats(ctx, query); err == nil {
+				answer.bars = buckets(days.Summaries, from, now)
+			}
 		}
 		return answer, err
 	}, func(answer overviewAnswer, err error) {
@@ -267,10 +272,10 @@ func (m *Model) loadOverview() {
 		if err != nil {
 			return
 		}
-		o.since, o.daily = from, daily
+		o.period = period
 		o.byAgent = byTotal(answer.byAgent.Summaries)
 		o.byModel = byTotal(answer.byModel.Summaries)
-		o.byDay = answer.byDay.Summaries
+		o.bars = answer.bars
 		o.limits = answer.byAgent.RateLimits
 		o.speeds = make(map[string]agents.SpeedRank, len(answer.byModel.Speeds))
 		for _, rank := range answer.byModel.Speeds {
@@ -426,13 +431,15 @@ func sumUp(summaries []agents.Summary) (totals tokenSums, calls, failed uint64, 
 	return totals, calls, failed, cost, priced
 }
 
-// bucket is a bar of the chart: a day, or a week starting on Monday.
+// bucket is one displayed hour, day or week. Hour bars carry their exclusive end.
 type bucket struct {
-	start   time.Time
-	week    bool
-	in, out uint64
-	calls   uint64
-	empty   bool
+	start, end      time.Time
+	future, skipped bool
+	width           float32 // fraction of a clock-hour column when the clock repeats
+	week            bool
+	in, out         uint64
+	calls           uint64
+	empty           bool
 }
 
 // buckets lays the daily sums out on the calendar from the period's first day to today, with

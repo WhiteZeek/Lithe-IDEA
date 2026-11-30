@@ -90,14 +90,14 @@ func (w *window) usageHead(c ui.C) {
 	})
 }
 
-// overviewTab sums the period: the agents' allowance, the totals, the tokens by day, and what
+// overviewTab shows the agents' allowance, the totals, the token chart, and what
 // each agent and each model used.
 func (w *window) overviewTab(c ui.C) {
 	o := &w.model.usage.overview
 	if o.err != "" {
 		w.errorBanner(c.Part("error"), o.err, w.model.loadOverview)
 	}
-	if !o.answered {
+	if !o.answered || o.period != w.model.usage.period {
 		if o.err == "" {
 			w.skeleton(c, 4, 64)
 		}
@@ -105,13 +105,14 @@ func (w *window) overviewTab(c ui.C) {
 	}
 	w.limitCards(c, o.limits)
 	if o.calls == 0 {
+		if o.period == periodToday || o.period == period24h {
+			w.usageChart(c, o.bars)
+		}
 		w.empty(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.emptyTitle"), i18n.Shared(w.lang, "desktop.aiWindow.usage.emptyText"), nil)
 		return
 	}
 	w.kpiTiles(c, w.totalTiles(o.totals, o.calls, o.failed, o.cost, o.priced))
-	if o.daily {
-		w.dayChart(c, buckets(o.byDay, o.since, w.model.now()))
-	}
+	w.usageChart(c, o.bars)
 	grand := o.totals.total()
 	agentRows := make([]shareRow, 0, len(o.byAgent))
 	for i, summary := range o.byAgent {
@@ -308,9 +309,9 @@ func (w *window) shareBar(c ui.C, share float64, color gfx.Color, height float32
 	})
 }
 
-// dayChart is the tokens of each day, or week, of the period as bars: the output stacked over
+// usageChart is the tokens of each hour, day or week, of the period as bars: the output stacked over
 // the prompt, the tallest bar the full height.
-func (w *window) dayChart(c ui.C, bars []bucket) {
+func (w *window) usageChart(c ui.C, bars []bucket) {
 	p := &w.pal
 	if len(bars) == 0 {
 		return
@@ -319,12 +320,14 @@ func (w *window) dayChart(c ui.C, bars []bucket) {
 	for _, bar := range bars {
 		peak = max(peak, bar.in+bar.out)
 	}
-	weekly := bars[0].week
+	hourly := !bars[0].end.IsZero()
 	inColor := p.accent.WithAlpha(0.38)
 	ui.Column(c).FillWidth().PadSides(12, 14, 8, 14).Gap(8).Background(p.card).Border(1, p.line).Radius(12).Children(func() {
 		ui.Row(c).FillWidth().Gap(12).Items(ui.Center).Children(func() {
 			title := i18n.Shared(w.lang, "desktop.aiWindow.usage.byDay")
-			if weekly {
+			if hourly {
+				title = i18n.Shared(w.lang, "desktop.aiWindow.usage.byHour")
+			} else if bars[0].week {
 				title = i18n.Shared(w.lang, "desktop.aiWindow.usage.byWeek")
 			}
 			ui.Text(c, title).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
@@ -340,9 +343,23 @@ func (w *window) dayChart(c ui.C, bars []bucket) {
 			for i, bar := range bars {
 				tip := w.barTip(bar)
 				total := bar.in + bar.out
-				column := ui.Column(c).Grow(1).Basis(0).MinWidth(1).FillHeight().Justify(ui.End).Radius(3).
+				width := float32(1)
+				if hourly {
+					width = bar.width
+				}
+				column := ui.Column(c).Grow(width).Basis(0).MinWidth(1).FillHeight().Justify(ui.End).Radius(3).
 					Hit(ui.ID(c.KeyInt(i)), tip).Tooltip(tip).Hover(ui.Look{}.Background(p.pill))
 				column.Children(func() {
+					if bar.future {
+						return
+					}
+					if bar.skipped {
+						ui.Row(c).FillWidth().Gap(2).Children(func() {
+							ui.Row(c).Grow(1).Height(1).Background(p.line)
+							ui.Row(c).Grow(1).Height(1).Background(p.line)
+						})
+						return
+					}
 					if total == 0 || peak == 0 {
 						ui.Row(c).FillWidth().Height(1).Shrink(0).Background(p.line)
 						return
@@ -357,10 +374,14 @@ func (w *window) dayChart(c ui.C, bars []bucket) {
 			}
 		})
 		ui.Row(c).FillWidth().Items(ui.Center).Children(func() {
-			ui.Text(c, bars[0].start.Format("01-02")).FontSize(10.5).Color(p.faint)
+			first, last := bars[0].start.Format("01-02"), bars[len(bars)-1].start.Format("01-02")
+			if hourly {
+				first, last = bars[0].start.Format("01-02 15:04"), bars[len(bars)-1].end.Format("01-02 15:04")
+			}
+			ui.Text(c, first).FontSize(10.5).Color(p.faint)
 			ui.Spacer(c)
 			if len(bars) > 1 {
-				ui.Text(c, bars[len(bars)-1].start.Format("01-02")).FontSize(10.5).Color(p.faint)
+				ui.Text(c, last).FontSize(10.5).Color(p.faint)
 			}
 		})
 	})
@@ -374,10 +395,27 @@ func (w *window) legend(c ui.C, color gfx.Color, label string) {
 	})
 }
 
-// barTip is what a bar's tooltip says: the day or the week, the tokens and the calls.
+// barTip identifies the interval and its usage, or why it has no observed time.
 func (w *window) barTip(bar bucket) string {
 	when := bar.start.Format("2006-01-02")
-	if bar.week {
+	if !bar.end.IsZero() {
+		if bar.skipped {
+			return i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.skippedHour", map[string]string{"when": bar.start.Format("15:04")})
+		}
+		layout := "2006-01-02 15:04"
+		if bar.start.Second() != 0 || bar.start.Nanosecond() != 0 || bar.end.Second() != 0 || bar.end.Nanosecond() != 0 {
+			layout += ":05.999"
+		}
+		if bar.width < 1 || utcOffset(bar.start) != utcOffset(bar.end) {
+			layout += " -07:00"
+		}
+		when = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.hourRange", map[string]string{
+			"start": bar.start.Format(layout), "end": bar.end.Format(layout),
+		})
+		if bar.future {
+			return i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.futureHour", map[string]string{"when": when})
+		}
+	} else if bar.week {
 		when = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.weekOf", map[string]string{"date": when})
 	}
 	return i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.barTip", map[string]string{"when": when, "tokens": count(bar.in + bar.out), "calls": count(bar.calls)})

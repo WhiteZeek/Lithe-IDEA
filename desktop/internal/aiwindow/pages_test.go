@@ -1,10 +1,13 @@
 package aiwindow
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/ui"
 )
 
 // pageScenario puts the window on one page, tab or dialog over the synthetic data.
@@ -52,6 +55,11 @@ func pageScenarios() []pageScenario {
 			m.openHook("")
 		}},
 		{id: "usage-overview", page: PageUsage, captured: true},
+		{id: "usage-today", page: PageUsage, captured: true, setUp: func(m *Model) { m.setPeriod(periodToday) }},
+		{id: "usage-24h", page: PageUsage, captured: true, setUp: func(m *Model) {
+			m.opts.Now = func() time.Time { return testNow.Add(19*time.Hour + 30*time.Minute) }
+			m.setPeriod(period24h)
+		}},
 		{id: "usage-requests", page: PageUsage, captured: true, setUp: func(m *Model) { m.showUsageTab(usageRequests) }},
 		{id: "usage-requests-failed", page: PageUsage, setUp: func(m *Model) {
 			m.showUsageTab(usageRequests)
@@ -116,4 +124,44 @@ func TestEveryPagePaints(t *testing.T) {
 			})
 		}
 	}
+}
+
+// The first empty rolling bucket still has a hit target and a localized tooltip.
+func TestRollingHourBarHover(t *testing.T) {
+	w, _ := openScenario(t, i18n.English, false, PageUsage)
+	driver, err := app.NewDriver(w.config(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(driver.Close)
+	settle(t, w.model)
+	w.model.opts.Now = func() time.Time { return testNow.Add(30 * time.Minute) }
+	w.model.setPeriod(period24h)
+	settle(t, w.model)
+	if err := driver.Paint(); err != nil {
+		t.Fatal(err)
+	}
+	const want = "2026-11-28 15:30 – 2026-11-28 16:30 · Tokens: 0 · Calls: 0"
+	for _, hit := range driver.Snapshot().Hits {
+		if hit.Label != want {
+			continue
+		}
+		if err := driver.Move(hit.Bounds.X+hit.Bounds.Width/2, hit.Bounds.Y+hit.Bounds.Height/2); err != nil {
+			t.Fatal(err)
+		}
+		if err := driver.Advance(time.Second); err != nil {
+			t.Fatal(err)
+		}
+		var lines []string
+		for _, label := range driver.Snapshot().Labels {
+			if label.Layer == ui.TooltipLayer {
+				lines = append(lines, label.Value)
+			}
+		}
+		if got := strings.Join(strings.Fields(strings.Join(lines, " ")), " "); got != want {
+			t.Fatalf("hover tooltip = %q, want %q", got, want)
+		}
+		return
+	}
+	t.Fatal("no hit target for the first rolling hour")
 }

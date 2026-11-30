@@ -4,9 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
 
 // fakeCore records each command and payload and answers with a canned JSON value.
@@ -31,6 +35,25 @@ func (f *fakeCore) Execute(_ context.Context, command string, payload, result an
 		answer = "{}"
 	}
 	return json.Unmarshal([]byte(answer), result)
+}
+
+// Both hourly query forms must work with the Core actually linked into the desktop.
+func TestHourlyStatsUsesLinkedCore(t *testing.T) {
+	client := NewClient(core.NewClient())
+	data, err := os.ReadFile(contractfixture.CoreFixture("ai/agent-usage-hours-v1.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct{ Cases []struct{ Query StatsQuery } }
+	if err := json.Unmarshal(data, &fixture); err != nil || len(fixture.Cases) != 2 {
+		t.Fatalf("hourly stats fixture: %d cases, %v", len(fixture.Cases), err)
+	}
+	for _, tc := range fixture.Cases {
+		stats, err := client.Stats(t.Context(), tc.Query)
+		if err != nil || len(stats.Summaries) != 0 {
+			t.Fatalf("hourly stats with no readable agents: %+v, %v", stats.Summaries, err)
+		}
+	}
 }
 
 func TestClientSendsCommandsAndDecodesAnswers(t *testing.T) {

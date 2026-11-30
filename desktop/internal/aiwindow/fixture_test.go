@@ -270,12 +270,23 @@ func (f *fakeSource) Stats(ctx context.Context, query agents.StatsQuery) (agents
 	groups := map[agents.GroupKey]*agents.Summary{}
 	hits := map[agents.GroupKey][2]uint64{}
 	for _, row := range f.kept(query.SinceMs, query.Agents, query.SessionID) {
+		if query.UntilMs != 0 && row.Call.StartedAtMs >= query.UntilMs {
+			continue
+		}
 		var key agents.GroupKey
 		switch query.GroupBy {
 		case "agent":
 			key = agents.GroupKey{Kind: "agent", Agent: row.Agent}
 		case "model":
 			key = agents.GroupKey{Kind: "model", Model: row.Call.Model}
+		case "hour":
+			anchor := -int64(query.UTCOffsetSeconds) * 1000
+			if query.HourAnchorMs != nil {
+				anchor = *query.HourAnchorMs
+			}
+			at := row.Call.StartedAtMs
+			start := at - ((at-anchor)%3_600_000+3_600_000)%3_600_000
+			key = agents.GroupKey{Kind: "hour", StartMs: start}
 		case "day":
 			key = agents.GroupKey{Kind: "day", Date: time.UnixMilli(row.Call.StartedAtMs).In(zone).Format("2006-01-02")}
 		case "session":

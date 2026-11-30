@@ -389,8 +389,9 @@ type RecordedMessage struct {
 	ToolName string `json:"toolName,omitempty"`
 }
 
-// StatsQuery is agentSessions.stats' payload. GroupBy is day, agent, model, session or cwd.
+// StatsQuery is agentSessions.stats' payload. GroupBy is hour, day, agent, model, session or cwd.
 type StatsQuery struct {
+	HourAnchorMs     *int64   `json:"hourAnchorMs,omitempty"`
 	Agents           []string `json:"agents,omitempty"`
 	SessionID        string   `json:"sessionID,omitempty"`
 	SinceMs          int64    `json:"sinceMs,omitempty"`
@@ -429,8 +430,9 @@ type Summary struct {
 	LastStartedAt   int64      `json:"lastStartedAtMs"`
 }
 
-// GroupKey names the group a summary covers; Kind is day, agent, model, session or cwd.
+// GroupKey names the group a summary covers; Kind is hour, day, agent, model, session or cwd.
 type GroupKey struct {
+	StartMs   int64  `json:"startMs,omitempty"`
 	Kind      string `json:"kind"`
 	Date      string `json:"date,omitempty"`
 	Agent     string `json:"agent,omitempty"`
