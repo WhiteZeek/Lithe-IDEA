@@ -1,0 +1,52 @@
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope	0.063s
+goos: windows
+goarch: amd64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax
+cpu: Intel(R) Core(TM) i5-9300H CPU @ 2.40GHz
+BenchmarkEditorSyntaxCandidates/markdown/100KiB-2         	    1304	    224871 ns/op	   11028 B/op	     170 allocs/op
+BenchmarkEditorSyntaxCandidates/markdown/100KiB-2         	    1068	    313610 ns/op	   11023 B/op	     170 allocs/op
+BenchmarkEditorSyntaxCandidates/markdown/100KiB-2         	     916	    273395 ns/op	   11030 B/op	     170 allocs/op
+BenchmarkEditorSyntaxCandidates/markdown/100KiB-2         	     966	    324564 ns/op	   11024 B/op	     170 allocs/op
+BenchmarkEditorSyntaxCandidates/markdown/100KiB-2         	     669	    327479 ns/op	   11037 B/op	     170 allocs/op
+BenchmarkEditorSyntaxCandidates/markdown/100KiB-2         	     768	    318014 ns/op	   11028 B/op	     170 allocs/op
+BenchmarkEditorSyntaxCandidates/markdown/1MiB-2           	     988	    233469 ns/op	   11450 B/op	     174 allocs/op
+BenchmarkEditorSyntaxCandidates/markdown/1MiB-2           	    1172	    203276 ns/op	   11448 B/op	     174 allocs/op
+BenchmarkEditorSyntaxCandidates/markdown/1MiB-2           	    1176	    199913 ns/op	   11452 B/op	     174 allocs/op
+BenchmarkEditorSyntaxCandidates/markdown/1MiB-2           	    1159	    199396 ns/op	   11452 B/op	     174 allocs/op
+BenchmarkEditorSyntaxCandidates/markdown/1MiB-2           	    1130	    211991 ns/op	   11452 B/op	     174 allocs/op
+BenchmarkEditorSyntaxCandidates/markdown/1MiB-2           	    1110	    244322 ns/op	   11457 B/op	     174 allocs/op
+BenchmarkEditorSyntaxTypeInLine/markdown/100KiB-2         	   32040	      7371 ns/op	    2531 B/op	       6 allocs/op
+BenchmarkEditorSyntaxTypeInLine/markdown/100KiB-2         	   27680	      8121 ns/op	    2531 B/op	       6 allocs/op
+BenchmarkEditorSyntaxTypeInLine/markdown/100KiB-2         	   33672	      6815 ns/op	    2531 B/op	       6 allocs/op
+BenchmarkEditorSyntaxTypeInLine/markdown/100KiB-2         	   31680	      7572 ns/op	    2531 B/op	       6 allocs/op
+BenchmarkEditorSyntaxTypeInLine/markdown/100KiB-2         	   29505	      7435 ns/op	    2531 B/op	       6 allocs/op
+BenchmarkEditorSyntaxTypeInLine/markdown/100KiB-2         	   33508	      6762 ns/op	    2531 B/op	       6 allocs/op
+BenchmarkEditorSyntaxTypeInLine/markdown/10MiB-2          	   38962	      6120 ns/op	    2962 B/op	      10 allocs/op
+BenchmarkEditorSyntaxTypeInLine/markdown/10MiB-2          	   38616	      6745 ns/op	    2962 B/op	      10 allocs/op
+BenchmarkEditorSyntaxTypeInLine/markdown/10MiB-2          	   31536	      7123 ns/op	    2963 B/op	      10 allocs/op
+BenchmarkEditorSyntaxTypeInLine/markdown/10MiB-2          	   35599	      6513 ns/op	    2962 B/op	      10 allocs/op
+BenchmarkEditorSyntaxTypeInLine/markdown/10MiB-2          	   33717	      7164 ns/op	    2963 B/op	      10 allocs/op
+BenchmarkEditorSyntaxTypeInLine/markdown/10MiB-2          	   31502	      7878 ns/op	    2963 B/op	      10 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/markdown/100KiB-2        	    1946	    113309 ns/op	    4850 B/op	     114 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/markdown/100KiB-2        	    2602	    103305 ns/op	    4848 B/op	     114 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/markdown/100KiB-2        	    2341	    102217 ns/op	    4848 B/op	     114 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/markdown/100KiB-2        	    2617	    101947 ns/op	    4850 B/op	     114 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/markdown/100KiB-2        	    2547	    100705 ns/op	    4848 B/op	     114 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/markdown/100KiB-2        	    2721	    115610 ns/op	    4848 B/op	     114 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/markdown/10MiB-2         	    2248	    109258 ns/op	    4651 B/op	      83 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/markdown/10MiB-2         	    2936	    102204 ns/op	    4650 B/op	      83 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/markdown/10MiB-2         	    2884	     98692 ns/op	    4651 B/op	      83 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/markdown/10MiB-2         	    2143	    109497 ns/op	    4650 B/op	      83 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/markdown/10MiB-2         	    2683	     96465 ns/op	    4650 B/op	      83 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/markdown/10MiB-2         	    2414	     96199 ns/op	    4652 B/op	      83 allocs/op
+BenchmarkEditorSyntaxFullPass/markdown/100KiB-2           	     123	   1906296 ns/op	  53.77 MB/s	   98846 B/op	    1213 allocs/op
+BenchmarkEditorSyntaxFullPass/markdown/100KiB-2           	     130	   1863121 ns/op	  55.02 MB/s	   98879 B/op	    1213 allocs/op
+BenchmarkEditorSyntaxFullPass/markdown/100KiB-2           	     126	   1890535 ns/op	  54.22 MB/s	   98880 B/op	    1213 allocs/op
+BenchmarkEditorSyntaxFullPass/markdown/100KiB-2           	     146	   1673377 ns/op	  61.25 MB/s	   98850 B/op	    1213 allocs/op
+BenchmarkEditorSyntaxFullPass/markdown/100KiB-2           	     138	   1725386 ns/op	  59.41 MB/s	   98882 B/op	    1213 allocs/op
+BenchmarkEditorSyntaxFullPass/markdown/100KiB-2           	     100	   2060876 ns/op	  49.74 MB/s	   98845 B/op	    1213 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax	10.761s
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editorview	0.141s
